@@ -107,7 +107,7 @@ export default function StartSearch({ start, locating, onChoose, onLocate }: Pro
     <div className="ph-no-capture relative">
       <label
         htmlFor={id}
-        className="text-xs font-medium uppercase tracking-[0.14em] text-slate-500"
+        className="text-xs font-medium uppercase tracking-[0.14em] text-slate-600"
       >
         Start from
       </label>

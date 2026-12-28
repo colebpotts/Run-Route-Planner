@@ -13,6 +13,7 @@ type Props = {
   selectedId: string | null;
   /** Space covered by the panels, so routes are never drawn behind them. */
   getPadding: () => { top: number; bottom: number; left: number; right: number };
+  onSelect: (id: string) => void;
   onUnavailable: () => void;
 };
 
@@ -53,6 +54,9 @@ function addRouteLayers(map: mapboxgl.Map) {
   });
 
   map.addLayer(line("route-others", false, "#94a3b8", width(2, 4, 5)), labels);
+  // An invisible, finger-sized line over each grey one, so it is easy to tap.
+  const tapArea = line("route-tap-area", false, "#94a3b8", width(24, 24, 24));
+  map.addLayer({ ...tapArea, paint: { ...tapArea.paint, "line-opacity": 0 } });
   map.addLayer(line("route-casing", true, "#ffffff", width(5, 8, 11)), labels);
   map.addLayer(line("route-line", true, "#0284c7", width(3, 5, 7)), labels);
 
@@ -81,6 +85,7 @@ export default function RouteMap({
   routes,
   selectedId,
   getPadding,
+  onSelect,
   onUnavailable,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -90,10 +95,11 @@ export default function RouteMap({
 
   // The first start point only sets the opening view. Later ones pan the map.
   const openingView = useRef(start);
-  const unavailable = useRef(onUnavailable);
+  // The map is created once, so it reads the latest callbacks from here.
+  const callbacks = useRef({ onSelect, onUnavailable });
   useEffect(() => {
-    unavailable.current = onUnavailable;
-  }, [onUnavailable]);
+    callbacks.current = { onSelect, onUnavailable };
+  }, [onSelect, onUnavailable]);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -109,18 +115,28 @@ export default function RouteMap({
         zoom: 13,
       });
     } catch {
-      unavailable.current();
+      callbacks.current.onUnavailable();
       return;
     }
 
     let loaded = false;
     map.on("error", () => {
       // One missing tile is fine. No map at all is not.
-      if (!loaded && !map.isStyleLoaded()) unavailable.current();
+      if (!loaded && !map.isStyleLoaded()) callbacks.current.onUnavailable();
     });
     map.on("load", () => {
       loaded = true;
       addRouteLayers(map);
+      map.on("click", "route-tap-area", (e) => {
+        const id = e.features?.[0]?.properties?.id;
+        if (typeof id === "string") callbacks.current.onSelect(id);
+      });
+      map.on("mouseenter", "route-tap-area", () => {
+        map.getCanvas().style.cursor = "pointer";
+      });
+      map.on("mouseleave", "route-tap-area", () => {
+        map.getCanvas().style.cursor = "";
+      });
       setReady(true);
     });
     map.addControl(new mapboxgl.NavigationControl(), "bottom-right");
@@ -152,7 +168,7 @@ export default function RouteMap({
       type: "FeatureCollection",
       features: routes.map((r) => ({
         ...r.geojson,
-        properties: { selected: r.id === selectedId },
+        properties: { id: r.id, selected: r.id === selectedId },
       })),
     });
     map

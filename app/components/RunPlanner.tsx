@@ -10,7 +10,9 @@ import { buildShareUrl, formatPoints, parseShareHash, type SharedRoute } from "@
 import DirectionsModal from "./DirectionsModal";
 import RouteCards from "./RouteCards";
 import RouteMap from "./RouteMap";
+import { DistanceField, PaceField } from "./RunSettings";
 import StartSearch, { type Start } from "./StartSearch";
+import { usePace } from "./usePace";
 
 const EXAMPLE_START: Start = {
   lat: 49.2827,
@@ -66,12 +68,12 @@ export default function RunPlanner() {
   const [start, setStart] = useState<Start>(EXAMPLE_START);
   const [locating, setLocating] = useState(false);
   const [kmText, setKmText] = useState("5");
+  const [pace, setPace] = usePace();
   const [routes, setRoutes] = useState<RouteOption[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [search, setSearch] = useState<Search | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [mapFailed, setMapFailed] = useState(false);
   const [showDirections, setShowDirections] = useState(false);
   const [showPhoneForm, setShowPhoneForm] = useState(false);
@@ -81,7 +83,6 @@ export default function RunPlanner() {
   const topRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const toastTimer = useRef<number | null>(null);
-  const startWasChosen = useRef(false); // stops a slow GPS fix replacing a choice
   const latestRequest = useRef(0); // ignores answers to older requests
 
   const km = Number.parseFloat(kmText);
@@ -91,9 +92,14 @@ export default function RunPlanner() {
     search !== null && routes.length > 0 && search.start === start && search.km === km;
 
   const getPadding = useCallback(() => {
-    const top = topRef.current?.getBoundingClientRect().bottom ?? 0;
-    const bottom = bottomRef.current?.offsetHeight ?? 0;
-    return { top: top + 40, bottom: bottom + 40, left: 40, right: 40 };
+    const gap = 40;
+    const panel = topRef.current?.getBoundingClientRect();
+    const isWide = window.matchMedia("(min-width: 768px)").matches;
+    if (isWide) {
+      return { top: gap, bottom: gap, left: (panel?.right ?? 0) + gap, right: gap };
+    }
+    const sheet = bottomRef.current?.offsetHeight ?? 0;
+    return { top: (panel?.bottom ?? 0) + gap, bottom: sheet + gap, left: gap, right: gap };
   }, []);
 
   const showMapFailed = useCallback(() => setMapFailed(true), []);
@@ -109,9 +115,7 @@ export default function RunPlanner() {
   }
 
   function chooseStart(next: Start) {
-    startWasChosen.current = true;
     setStart(next);
-    setNotice(null);
     clearRoutes();
     posthog.capture("start_chosen", { source: next.source });
   }
@@ -134,7 +138,7 @@ export default function RunPlanner() {
         source: "location",
       });
     } catch {
-      setNotice("We can't see your location. Type an address instead.");
+      setError("We can't see your location. Type an address instead.");
     } finally {
       setLocating(false);
     }
@@ -190,7 +194,7 @@ export default function RunPlanner() {
     }
   }
 
-  // On load: open a shared route if the link has one, otherwise look for GPS.
+  // If the link holds a shared route, open it.
   useEffect(() => {
     async function openShared(shared: SharedRoute) {
       const sharedStart: Start = {
@@ -199,7 +203,6 @@ export default function RunPlanner() {
         source: "shared",
       };
       const request = ++latestRequest.current;
-      startWasChosen.current = true;
       setStart(sharedStart);
       setKmText(String(shared.km));
       setLoading(true);
@@ -222,31 +225,12 @@ export default function RunPlanner() {
       }
     }
 
-    async function findByGps() {
-      try {
-        const { coords } = await getPosition();
-        if (startWasChosen.current) return;
-        setStart({
-          lat: coords.latitude,
-          lng: coords.longitude,
-          label: "Your location",
-          source: "location",
-        });
-      } catch {
-        if (startWasChosen.current) return;
-        setNotice(
-          "Type any address to run from there, or try it from downtown Vancouver."
-        );
-      }
-    }
-
     const openHash = () => {
       const shared = parseShareHash(window.location.hash);
       if (shared) void openShared(shared);
-      return shared !== null;
     };
 
-    if (!openHash()) void findByGps();
+    openHash();
     window.addEventListener("hashchange", openHash);
     return () => window.removeEventListener("hashchange", openHash);
   }, [showResult]);
@@ -275,11 +259,18 @@ export default function RunPlanner() {
     toastTimer.current = window.setTimeout(() => setToast(null), 4000);
   }
 
-  function selectRoute(id: string) {
+  function selectRoute(id: string, from: "card" | "map") {
     setSelectedId(id);
     posthog.capture("route_selected", {
       position: routes.findIndex((r) => r.id === id) + 1,
+      from,
     });
+    // The card may be scrolled out of sight, so bring it into view.
+    if (from === "map") {
+      for (const card of document.querySelectorAll(`[data-route="${id}"]`)) {
+        card.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "start" });
+      }
+    }
   }
 
   function exportGpx() {
@@ -334,36 +325,43 @@ export default function RunPlanner() {
       ? "New routes"
       : "Generate routes";
 
-  const distanceField = (
-    <label className="block">
-      <span className="text-xs font-medium uppercase tracking-[0.14em] text-slate-500">
-        Distance (km)
-      </span>
-      <input
-        type="number"
-        inputMode="decimal"
-        min={MIN_KM}
-        max={MAX_KM}
-        step={0.5}
+  const settings = (
+    <>
+      <DistanceField
         value={kmText}
-        onChange={(e) => setKmText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !loading) void generate();
+        valid={kmIsValid}
+        onChange={setKmText}
+        onEnter={() => {
+          if (!loading) void generate();
         }}
-        aria-invalid={!kmIsValid}
-        className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base text-slate-900 shadow-sm outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-200"
       />
-    </label>
+      <div className="grid grid-cols-[140px_1fr] items-end gap-2">
+        <PaceField pace={pace} onChange={setPace} />
+        <button
+          type="button"
+          onClick={generate}
+          disabled={loading}
+          className={`${PRIMARY} h-[42px] px-2`}
+        >
+          {generateLabel}
+        </button>
+      </div>
+    </>
   );
 
-  const cards = routes.length > 0 && (
-    <RouteCards routes={routes} selectedId={selectedId} onSelect={selectRoute} />
+  const cards = (
+    <RouteCards
+      routes={routes}
+      selectedId={selectedId}
+      pace={pace}
+      onSelect={(id) => selectRoute(id, "card")}
+    />
   );
 
   return (
     <div ref={rootRef} className="relative h-dvh w-full overflow-hidden text-slate-900">
       {mapFailed ? (
-        <div className="flex h-full items-center justify-center px-6 text-center sm:items-end sm:pb-40">
+        <div className="flex h-full items-center justify-center px-6 text-center md:pl-[430px]">
           <p className="max-w-sm text-sm text-slate-600">
             This browser can&apos;t show the map. You can still plan a route, read the
             directions and download it for your watch.
@@ -375,36 +373,30 @@ export default function RunPlanner() {
           routes={routes}
           selectedId={selectedId}
           getPadding={getPadding}
+          onSelect={(id) => selectRoute(id, "map")}
           onUnavailable={showMapFailed}
         />
       )}
 
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-30 p-3 sm:p-5">
+      {/* A side panel on wide screens, a card across the top on phones. */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-30 p-3 md:bottom-0 md:right-auto md:w-[400px] md:p-4">
         <div
           ref={topRef}
-          className="glass-panel pointer-events-auto mx-auto w-full max-w-4xl rounded-3xl p-4 sm:p-5"
+          className="glass-panel pointer-events-auto flex max-h-full flex-col rounded-3xl p-4 md:p-5"
         >
-          <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-sky-700">
-            Route Planner
+          <h1 className="text-2xl font-semibold md:text-3xl">RunRoutr</h1>
+          <p className={`text-sm text-slate-600 ${selected ? "hidden md:block" : ""}`}>
+            Running loops from any front door.
           </p>
-          <h1 className="mt-1 text-2xl font-semibold sm:text-3xl">RunRoutr</h1>
 
-          <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_120px_auto] sm:items-end">
+          <div className="mt-3 flex flex-col gap-3 md:mt-4">
             <StartSearch
               start={start}
               locating={locating}
               onChoose={chooseStart}
               onLocate={locate}
             />
-            <div className="hidden sm:block">{distanceField}</div>
-            <button
-              type="button"
-              onClick={generate}
-              disabled={loading}
-              className={`${PRIMARY} hidden h-[42px] min-w-36 sm:block`}
-            >
-              {generateLabel}
-            </button>
+            <div className="hidden flex-col gap-3 md:flex">{settings}</div>
           </div>
 
           <div aria-live="polite">
@@ -413,14 +405,19 @@ export default function RunPlanner() {
                 {error}
               </p>
             ) : (
-              notice && routes.length === 0 && <p className="mt-2 text-sm text-slate-600">{notice}</p>
+              start.source === "example" &&
+              !selected && (
+                <p className="mt-2 text-sm text-slate-600">
+                  Type any address, or try it from downtown Vancouver.
+                </p>
+              )
             )}
           </div>
 
           {selected && (
-            <div className="mt-4 hidden space-y-3 sm:block">
-              {cards}
-              <div className="flex gap-2">
+            <>
+              <div className="mt-4 hidden min-h-0 overflow-y-auto md:block">{cards}</div>
+              <div className="mt-3 hidden grid-cols-3 gap-2 md:grid">
                 <button type="button" onClick={() => setShowDirections(true)} className={SECONDARY}>
                   Directions
                 </button>
@@ -428,15 +425,18 @@ export default function RunPlanner() {
                   Export GPX
                 </button>
                 <button type="button" onClick={share} className={SECONDARY}>
-                  Share route
+                  Share
                 </button>
               </div>
-            </div>
+            </>
           )}
         </div>
       </div>
 
-      <div ref={bottomRef} className="fixed inset-x-0 bottom-0 z-20 p-3 sm:hidden">
+      <div
+        ref={bottomRef}
+        className="fixed inset-x-0 bottom-0 z-20 p-3 md:hidden"
+      >
         <div className="glass-panel space-y-3 rounded-3xl p-3">
           {selected && !showPhoneForm ? (
             <>
@@ -457,12 +457,7 @@ export default function RunPlanner() {
               </div>
             </>
           ) : (
-            <div className="grid grid-cols-[110px_1fr] items-end gap-2">
-              {distanceField}
-              <button type="button" onClick={generate} disabled={loading} className={`${PRIMARY} py-3`}>
-                {generateLabel}
-              </button>
-            </div>
+            settings
           )}
         </div>
       </div>
@@ -479,7 +474,11 @@ export default function RunPlanner() {
       )}
 
       {selected && showDirections && (
-        <DirectionsModal route={selected} onClose={() => setShowDirections(false)} />
+        <DirectionsModal
+          route={selected}
+          pace={pace}
+          onClose={() => setShowDirections(false)}
+        />
       )}
     </div>
   );

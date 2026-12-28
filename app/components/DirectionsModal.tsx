@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { formatPace, runTime } from "@/lib/pace";
 import type { RouteOption } from "@/lib/routing/types";
 
-type Props = { route: RouteOption; onClose: () => void };
+type Props = { route: RouteOption; pace: number; onClose: () => void };
 
-export default function DirectionsModal({ route, onClose }: Props) {
+export default function DirectionsModal({ route, pace, onClose }: Props) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
 
   // showModal() gives us Escape, focus handling and the dark backdrop for free.
@@ -36,7 +37,7 @@ export default function DirectionsModal({ route, onClose }: Props) {
             </h2>
             <p className="mt-0.5 text-xs text-slate-600">
               {(route.distance_m / 1000).toFixed(2)} km, about{" "}
-              {Math.round(route.duration_s / 60)} min at 6:00 per km
+              {runTime(route.distance_m, pace)} at {formatPace(pace)} per km
             </p>
           </div>
           <button
