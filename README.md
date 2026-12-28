@@ -1,47 +1,81 @@
 # RunRoutr
 
-Generate great running routes near you.
+Running loops from any address. Pick a start point and a distance, and get up to three routes to choose from.
 
-RunRoutr is a lightweight web app that creates looped running routes based on your location and desired distance. It uses real street and trail data to generate routes that actually work in the real world.
+**Try it: [run-routr.vercel.app](https://run-routr.vercel.app/)**
 
----
+## What it does
 
-## Features
+- Starts from an address, a neighbourhood or your current location
+- Offers up to three different loops close to the distance you asked for, each rated and explained
+- Shares a route with a link that opens the same loop
+- Gives turn-by-turn directions
+- Exports GPX for Garmin watches
 
-- 📍 Uses your current location as the start point
-- 🔁 Generates looped running routes
-- 📏 Choose your target distance (in km)
-- 🗺️ Automatically fits the map view to the generated route
-- 🕒 Shows estimated distance and duration
-- ⚡ Fast, simple, no account required
+No account needed.
 
----
+## How a route is made
 
-## How it works
+Mapbox can find a walking route between points. It can't answer "give me a 5 km loop from here", so the app works that out:
 
-- **Frontend:** Next.js + TypeScript + Mapbox GL
-- **Routing:** Mapbox Directions API (walking profile)
-- **Logic:** Server-side route generation with waypoint tuning to match target distance
-- **UX:** Minimal, utility-first design focused on runners
+1. **Draw** eight simple loops around the start, one for each direction.
+2. **Ask** Mapbox to fit all eight to real streets at the same time.
+3. **Correct** the ones at the wrong distance. If a loop came back 20% too long, shrink it and ask again. Two corrections at most.
+4. **Score** each one. Distance matters most, then repeated stretches, turns and bigger roads. Paths and parks help.
+5. **Pick** the best three that don't share most of their streets.
 
-The app attempts multiple loop shapes and tunes waypoint distances until the generated route closely matches the requested distance.
+One search uses at most 24 Mapbox lookups, usually fewer.
 
----
+| Where | What |
+|---|---|
+| `lib/routing/generate.ts` | The five steps above |
+| `lib/routing/score.ts` | How routes are scored and rated |
+| `lib/routing/steps.ts` | Turns Mapbox steps into short directions |
+| `app/api/route` | Checks the request, runs the search |
+| `app/api/geocode` | Address search |
+| `app/components/RunPlanner.tsx` | The page |
 
-## Garmin export (GPX)
+## Privacy
 
-After generating a route, click `Export GPX` to download a `.gpx` track file. This MVP export is client-side and designed for Garmin-compatible imports.
+- Start points are rounded to about 1 km before they go to analytics.
+- Typed addresses are hidden from analytics.
+- A shared link keeps the route after the `#`, which browsers don't send to servers. Anyone with the link can see where the run starts.
 
-### Get it onto your Garmin watch
+## Known limits
 
-- Option A (recommended): Import the GPX into Garmin Connect (web or mobile) and save it as a Course, then sync to your watch.
-- Option B: Connect the watch by USB and copy the GPX file to `/Garmin/NewFiles` (supported on many devices), then safely eject and let the watch import it.
+- "Paths and parks" is a guess from street names. Mapbox only gives road types for driving routes.
+- The time estimate assumes 6:00 per km and ignores hills.
+- Usage limits are counted per server instance, not across all of them.
 
----
+## Get a route onto a Garmin watch
 
-## Getting started (local development)
+- **Garmin Connect (recommended):** import the GPX file, save it as a course, then sync your watch.
+- **USB:** copy the file to `/Garmin/NewFiles`. Many watches import it when you unplug.
 
-### Prerequisites
+## Run it locally
 
-- Node.js (v18+ recommended)
-- A Mapbox account
+You need Node.js 22 or later and a free Mapbox account.
+
+```bash
+npm install
+npm run dev
+```
+
+Create `.env.local`:
+
+```bash
+NEXT_PUBLIC_MAPBOX_TOKEN=   # draws the map, visible in the browser
+MAPBOX_SECRET_TOKEN=        # finds routes and addresses, stays on the server
+NEXT_PUBLIC_POSTHOG_KEY=    # optional
+NEXT_PUBLIC_POSTHOG_HOST=   # optional
+```
+
+Before you push:
+
+```bash
+npm run lint
+npm test
+npm run build
+```
+
+Built with Next.js, TypeScript, Tailwind CSS and Mapbox.
