@@ -363,7 +363,7 @@ export default function RunPlanner() {
   return (
     <div ref={rootRef} className="relative h-dvh w-full overflow-hidden text-slate-900">
       {mapFailed ? (
-        <div className="flex h-full items-center justify-center px-6 text-center">
+        <div className="flex h-full items-center justify-center px-6 text-center sm:items-end sm:pb-40">
           <p className="max-w-sm text-sm text-slate-600">
             This browser can&apos;t show the map. You can still plan a route, read the
             directions and download it for your watch.

@@ -29,13 +29,13 @@ export default function RouteCards({ routes, selectedId, onSelect }: Props) {
             type="button"
             aria-pressed={selected}
             onClick={() => onSelect(route.id)}
-            className={`w-[78%] shrink-0 snap-start rounded-2xl border bg-white p-3 text-left transition sm:w-auto ${
+            className={`flex w-[78%] flex-col justify-start shrink-0 snap-start rounded-2xl border bg-white p-3 text-left transition sm:w-auto ${
               selected
                 ? "border-sky-600 ring-1 ring-sky-600"
                 : "border-slate-200 hover:border-slate-400"
             }`}
           >
-            <span className="flex items-baseline justify-between gap-2">
+            <span className="flex w-full items-baseline justify-between gap-2">
               <span className="text-sm font-semibold text-slate-900">{route.name}</span>
               {route.badge && (
                 <span className="shrink-0 text-xs font-medium text-sky-800">{route.badge}</span>
