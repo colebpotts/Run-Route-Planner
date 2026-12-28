@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { Analytics } from "@vercel/analytics/next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { Suspense } from "react";
 import PostHogAnalytics from "./components/PostHogAnalytics";
+import VercelAnalytics from "./components/VercelAnalytics";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -38,7 +38,7 @@ export default function RootLayout({
         <Suspense fallback={null}>
           <PostHogAnalytics />
         </Suspense>
-        <Analytics />
+        <VercelAnalytics />
         {children}
       </body>
     </html>

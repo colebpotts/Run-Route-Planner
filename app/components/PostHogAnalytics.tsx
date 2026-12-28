@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import posthog from "posthog-js";
+import { cleanProperties } from "@/lib/analytics";
 
 let hasInitializedPostHog = false;
 
@@ -20,6 +21,15 @@ export default function PostHogAnalytics() {
       capture_pageview: false,
       capture_pageleave: true,
       autocapture: true,
+      // Shared links hold an exact start point after the "#". Drop it from
+      // every URL before anything is sent.
+      before_send: (event) => {
+        if (!event) return event;
+        event.properties = cleanProperties(event.properties) ?? {};
+        event.$set = cleanProperties(event.$set);
+        event.$set_once = cleanProperties(event.$set_once);
+        return event;
+      },
     });
 
     hasInitializedPostHog = true;
