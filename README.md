@@ -8,6 +8,7 @@ Running loops from any address. Pick a start point and a distance, and get up to
 
 - Starts from an address, a neighbourhood or your current location
 - Offers up to three different loops close to the distance you asked for, each rated and explained
+- Shows the climb and an estimated time at your own pace
 - Shares a route with a link that opens the same loop
 - Gives turn-by-turn directions
 - Exports GPX for Garmin watches
@@ -23,13 +24,15 @@ Mapbox can find a walking route between points. It can't answer "give me a 5 km 
 3. **Correct** the ones at the wrong distance. If a loop came back 20% too long, shrink it and ask again. Two corrections at most.
 4. **Score** each one. Distance matters most, then repeated stretches, turns and bigger roads. Paths and parks help.
 5. **Pick** the best three that don't share most of their streets.
+6. **Measure** how much each of those three climbs.
 
-One search uses at most 24 Mapbox lookups, usually fewer.
+One search uses at most 24 route lookups, usually fewer.
 
 | Where | What |
 |---|---|
 | `lib/routing/generate.ts` | The five steps above |
 | `lib/routing/score.ts` | How routes are scored and rated |
+| `lib/routing/elevation.ts` | Adds up the climb from terrain data |
 | `lib/routing/steps.ts` | Turns Mapbox steps into short directions |
 | `app/api/route` | Checks the request, runs the search |
 | `app/api/geocode` | Address search |
@@ -37,6 +40,7 @@ One search uses at most 24 Mapbox lookups, usually fewer.
 
 ## Privacy
 
+- The app only asks for your location when you tap "Use my location".
 - Start points are rounded to about 1 km before they go to analytics.
 - Typed addresses are hidden from analytics.
 - A shared link keeps the route after the `#`, which browsers don't send to servers. Anyone with the link can see where the run starts.
@@ -44,7 +48,8 @@ One search uses at most 24 Mapbox lookups, usually fewer.
 ## Known limits
 
 - "Paths and parks" is a guess from street names. Mapbox only gives road types for driving routes.
-- The time estimate assumes 6:00 per km and ignores hills.
+- Climb is an estimate. Ground height is read every 30 m and smoothed, and bridges are recognized by name.
+- The time estimate uses your pace for the whole route. It doesn't slow you down for hills.
 - Usage limits are counted per server instance, not across all of them.
 
 ## Get a route onto a Garmin watch
