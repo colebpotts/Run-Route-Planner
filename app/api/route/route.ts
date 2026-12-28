@@ -7,7 +7,7 @@ import {
   MIN_KM,
   numberParam,
 } from "@/lib/limits";
-import { mapboxDirections } from "@/lib/mapbox";
+import { mapboxClimb, mapboxDirections } from "@/lib/mapbox";
 import { BusyError, generateRoutes, rebuildRoute } from "@/lib/routing/generate";
 import type { RouteApiResponse } from "@/lib/routing/types";
 import { parsePoints } from "@/lib/share";
@@ -50,6 +50,7 @@ export async function GET(req: Request) {
 
   const start = { lat, lng };
   const getDirections = mapboxDirections(token);
+  const getClimb = mapboxClimb(token);
 
   try {
     let result: { options: RouteApiResponse["routes"]; lookups: number };
@@ -59,10 +60,10 @@ export async function GET(req: Request) {
       if (!waypoints || waypoints.length > 3) {
         return fail(400, "This shared link is incomplete.");
       }
-      const route = await rebuildRoute({ start, waypoints, targetKm, getDirections });
+      const route = await rebuildRoute({ start, waypoints, targetKm, getDirections, getClimb });
       result = { options: route ? [route] : [], lookups: 1 };
     } else {
-      result = await generateRoutes({ start, targetKm, variant, getDirections });
+      result = await generateRoutes({ start, targetKm, variant, getDirections, getClimb });
     }
 
     if (result.options.length === 0) return fail(404, NOT_FOUND);

@@ -51,7 +51,7 @@ export type RouteOption = {
   geojson: GeoJSON.Feature<GeoJSON.LineString>;
   waypoints: LngLat[];
   distance_m: number;
-  duration_s: number;
+  climb_m: number | null; // null when terrain data wasn't available
   steps: RouteStep[];
   quality: {
     rating: RouteRating;

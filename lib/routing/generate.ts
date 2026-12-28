@@ -3,7 +3,6 @@ import { rateRoute, routeNotes, scoreRoute, segmentKey, toleranceKm } from "./sc
 import { buildSteps } from "./steps";
 import type { LngLat, MapboxRoute, RouteMetrics, RouteOption } from "./types";
 
-const RUN_PACE_MIN_PER_KM = 6; // assumed pace for the time estimate
 const SHAPES = 8; // loop shapes tried per request
 const MAX_ROUNDS = 3; // first guess + two corrections
 const OPTIONS = 3; // routes offered to the runner
@@ -16,6 +15,9 @@ export const MAX_LOOKUPS = SHAPES * MAX_ROUNDS;
 /** Looks up one walking route through the given points. Null means no route. */
 export type GetDirections = (points: LngLat[]) => Promise<MapboxRoute | null>;
 
+/** Measures a route's climb in metres. Null means it isn't known. */
+export type GetClimb = (route: MapboxRoute) => Promise<number | null>;
+
 /** Thrown when Mapbox says we have used up our requests for this minute. */
 export class BusyError extends Error {}
 
@@ -27,6 +29,10 @@ type Candidate = {
   waypoints: LngLat[];
   metrics: RouteMetrics;
 };
+
+type Measured = Candidate & { climb: number | null };
+
+const FLATTEST_BY_M = 10; // a smaller gap than this isn't worth a label
 
 /**
  * Eight loops spread evenly around the compass. The start sits on the edge of
@@ -87,7 +93,7 @@ function pickDifferent(candidates: Candidate[], count: number) {
 }
 
 /** One short reason to choose each option. The top route is always "Best match". */
-function badges(options: Candidate[]) {
+function badges(options: Measured[]) {
   const result: (string | null)[] = options.map((_, i) => (i === 0 ? "Best match" : null));
   if (options.length < 2) return result;
 
@@ -98,6 +104,15 @@ function badges(options: Candidate[]) {
     const isTie = values.filter((v) => v === best).length > 1;
     if (!isTie && result[winner] === null) result[winner] = label;
   };
+
+  const climbs = options.map((o) => o.climb);
+  if (climbs.every((c) => c !== null)) {
+    const [lowest, second] = [...climbs].sort((a, b) => a - b);
+    const winner = climbs.indexOf(lowest);
+    if (second - lowest >= FLATTEST_BY_M && result[winner] === null) {
+      result[winner] = "Flattest";
+    }
+  }
   award("Fewest turns", (m) => m.turnCount);
   award("Closest distance", (m) => Number(m.distanceDiffKm.toFixed(2)));
   award("Most paths", (m) => -Number((m.pathRatio + m.scenicRatio).toFixed(2)));
@@ -106,7 +121,7 @@ function badges(options: Candidate[]) {
 }
 
 function toOption(
-  c: Candidate,
+  c: Measured,
   start: LngLat,
   targetKm: number,
   id: string,
@@ -124,7 +139,7 @@ function toOption(
     },
     waypoints: c.waypoints,
     distance_m: c.route.distance,
-    duration_s: m.routeKm * RUN_PACE_MIN_PER_KM * 60,
+    climb_m: c.climb,
     steps: buildSteps(c.route),
     quality: {
       rating: rateRoute(m, targetKm),
@@ -144,17 +159,20 @@ function toOption(
  * 1. Ask Mapbox for all eight shapes at the same time.
  * 2. If a route came back 20% too long, shrink its shape by 20% and ask again.
  * 3. Stop as soon as there are three good, different routes, or after round 3.
+ * 4. Measure the climb of the winners only.
  */
 export async function generateRoutes({
   start,
   targetKm,
   variant = 0,
   getDirections,
+  getClimb = async () => null,
 }: {
   start: LngLat;
   targetKm: number;
   variant?: number;
   getDirections: GetDirections;
+  getClimb?: GetClimb;
 }): Promise<{ options: RouteOption[]; lookups: number }> {
   const candidates: Candidate[] = [];
   let lookups = 0;
@@ -205,7 +223,10 @@ export async function generateRoutes({
 
   // Two routes at the right distance beat three where one is way off.
   const close = candidates.filter((c) => c.metrics.distanceDiffKm / targetKm <= MAX_MISS);
-  const best = pickDifferent(close.length > 0 ? close : candidates, OPTIONS);
+  const picked = pickDifferent(close.length > 0 ? close : candidates, OPTIONS);
+  const best = await Promise.all(
+    picked.map(async (c) => ({ ...c, climb: await getClimb(c.route) }))
+  );
   const labels = badges(best);
   return {
     lookups,
@@ -221,14 +242,17 @@ export async function rebuildRoute({
   waypoints,
   targetKm,
   getDirections,
+  getClimb = async () => null,
 }: {
   start: LngLat;
   waypoints: LngLat[];
   targetKm: number;
   getDirections: GetDirections;
+  getClimb?: GetClimb;
 }): Promise<RouteOption | null> {
   const route = await getDirections([start, ...waypoints, start]);
   if (!route || route.geometry.coordinates.length < 2) return null;
   const metrics = scoreRoute(route, targetKm);
-  return toOption({ route, waypoints, metrics }, start, targetKm, "shared", "Shared with you");
+  const climb = await getClimb(route);
+  return toOption({ route, waypoints, metrics, climb }, start, targetKm, "shared", "Shared with you");
 }
