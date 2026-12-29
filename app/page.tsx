@@ -1,12 +1,9 @@
-"use client";
-
-import Map from "./components/Map";
+import RunPlanner from "./components/RunPlanner";
 
 export default function Home() {
   return (
     <main className="min-h-screen">
-      <Map />
+      <RunPlanner />
     </main>
   );
 }
-

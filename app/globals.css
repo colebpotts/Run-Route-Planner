@@ -33,3 +33,28 @@ body {
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
 }
+
+/* Phones: pinch to zoom, and keep Mapbox's logo and credits above our panel. */
+@media (max-width: 767px) {
+  .mapboxgl-ctrl-group {
+    display: none;
+  }
+
+  .mapboxgl-ctrl-bottom-left,
+  .mapboxgl-ctrl-bottom-right {
+    bottom: var(--bottom-panel, 0px) !important;
+  }
+}
+
+/* Wider screens: keep Mapbox's logo clear of the side panel. */
+@media (min-width: 768px) {
+  .mapboxgl-ctrl-bottom-left {
+    left: 392px !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition-duration: 0.01ms !important;
+  }
+}
