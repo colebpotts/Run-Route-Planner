@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server";
 import { clientKey, createRateLimiter, isValidPoint } from "@/lib/limits";
-import { searchPlaces } from "@/lib/mapbox";
+import { areaFromHeaders, searchPlaces } from "@/lib/places";
 
-const allow = createRateLimiter(60, 60_000);
+const allow = createRateLimiter(90, 60_000);
 
-/** POST /api/geocode {q, lat?, lng?}. A POST keeps addresses out of URL logs. */
+/**
+ * POST /api/geocode {q, lat?, lng?}. A POST keeps addresses out of URL logs.
+ * lat and lng are the current start point. Without one, results near the
+ * visitor's city come first.
+ */
 export async function POST(req: Request) {
   const token = process.env.MAPBOX_SECRET_TOKEN;
   if (!token) {
@@ -26,12 +30,11 @@ export async function POST(req: Request) {
   const near =
     typeof lat === "number" && typeof lng === "number" && isValidPoint({ lat, lng })
       ? { lat, lng }
-      : null;
+      : areaFromHeaders(req.headers);
 
   try {
     return NextResponse.json({ places: await searchPlaces(query, near, token) });
-  } catch (err) {
-    console.error("Search failed:", err instanceof Error ? err.message : err);
+  } catch {
     return NextResponse.json({ error: "Search isn't answering." }, { status: 502 });
   }
 }

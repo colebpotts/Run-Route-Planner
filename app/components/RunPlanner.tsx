@@ -11,7 +11,7 @@ import DirectionsModal from "./DirectionsModal";
 import RouteCards from "./RouteCards";
 import RouteMap from "./RouteMap";
 import { DistanceField, PaceField } from "./RunSettings";
-import StartSearch, { type Start } from "./StartSearch";
+import StartSearch, { type Start, type StartSearchHandle } from "./StartSearch";
 import { usePace } from "./usePace";
 
 const EXAMPLE_START: Start = {
@@ -83,6 +83,7 @@ export default function RunPlanner() {
   const topRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const toastTimer = useRef<number | null>(null);
+  const searchRef = useRef<StartSearchHandle | null>(null);
   const latestRequest = useRef(0); // ignores answers to older requests
 
   const km = Number.parseFloat(kmText);
@@ -151,10 +152,23 @@ export default function RunPlanner() {
       return;
     }
 
+    // If an address was typed but not picked, use its best match. Planning
+    // from the old start point would be a nasty surprise.
+    setLoading(true);
+    setError(null);
+    const typed = await searchRef.current?.resolve();
+    if (typed === null) {
+      setLoading(false);
+      setError("We couldn't find that address. Check the spelling, or add the city.");
+      return;
+    }
+    if (typed) chooseStart(typed);
+
+    const from = typed ?? start;
     const made: Search = {
-      start,
+      start: from,
       km,
-      variant: isSameSearch ? search.variant + 1 : 0,
+      variant: isSameSearch && !typed ? search.variant + 1 : 0,
     };
     const request = ++latestRequest.current;
     const event = { target_km: km, variant: made.variant };
@@ -162,14 +176,14 @@ export default function RunPlanner() {
     setError(null);
     posthog.capture("route_generate_requested", {
       ...event,
-      ...roughLocation(start),
-      start_source: start.source,
+      ...roughLocation(from),
+      start_source: from.source,
     });
 
     try {
       const data = await fetchRoutes({
-        lat: start.lat,
-        lng: start.lng,
+        lat: from.lat,
+        lng: from.lng,
         km,
         variant: made.variant,
       });
@@ -391,6 +405,7 @@ export default function RunPlanner() {
 
           <div className="mt-3 flex flex-col gap-3 md:mt-4">
             <StartSearch
+              ref={searchRef}
               start={start}
               locating={locating}
               onChoose={chooseStart}

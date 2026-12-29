@@ -6,7 +6,7 @@ Running loops from any address. Pick a start point and a distance, and get up to
 
 ## What it does
 
-- Starts from an address, a neighbourhood or your current location
+- Starts from an address, a park, a landmark or your current location
 - Offers up to three different loops close to the distance you asked for, each rated and explained
 - Shows the climb and an estimated time at your own pace
 - Shares a route with a link that opens the same loop
@@ -35,13 +35,14 @@ One search uses at most 24 route lookups, usually fewer.
 | `lib/routing/elevation.ts` | Adds up the climb from terrain data |
 | `lib/routing/steps.ts` | Turns Mapbox steps into short directions |
 | `app/api/route` | Checks the request, runs the search |
-| `app/api/geocode` | Address search |
+| `lib/places.ts` | Address and place search |
 | `app/components/RunPlanner.tsx` | The page |
 
 ## Privacy
 
 - The app only asks for your location when you tap "Use my location".
 - Start points are rounded to about 1 km before they go to analytics.
+- Address search starts near the city your connection comes from. That isn't saved.
 - Typed addresses are hidden from analytics.
 - A shared link keeps the route after the `#`, which browsers don't send to servers. Anyone with the link can see where the run starts.
 

@@ -7,8 +7,6 @@ const TIMEOUT_MS = 6000;
 const CLIMB_TIMEOUT_MS = 2500; // nice to have, so never hold the routes up for it
 const MAX_CACHED_TILES = 200;
 
-export type Place = { id: string; name: string; detail: string; lng: number; lat: number };
-
 async function getJson(url: string) {
   const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (res.status === 429) throw new BusyError("Mapbox rate limit reached");
@@ -79,50 +77,4 @@ export function mapboxClimb(token: string): GetClimb {
       return null;
     }
   };
-}
-
-type GeocodeFeature = {
-  id?: string;
-  geometry?: { coordinates?: [number, number] };
-  properties?: {
-    mapbox_id?: string;
-    name?: string;
-    name_preferred?: string;
-    place_formatted?: string;
-  };
-};
-
-export async function searchPlaces(
-  query: string,
-  near: LngLat | null,
-  token: string
-): Promise<Place[]> {
-  const params = new URLSearchParams({
-    q: query,
-    autocomplete: "true",
-    limit: "5",
-    types: "address,street,neighborhood,locality,place,postcode",
-    access_token: token,
-  });
-  // About 1 km of precision is plenty for "show nearby results first".
-  if (near) params.set("proximity", `${near.lng.toFixed(2)},${near.lat.toFixed(2)}`);
-
-  const data = (await getJson(
-    `https://api.mapbox.com/search/geocode/v6/forward?${params}`
-  )) as { features?: GeocodeFeature[] };
-
-  return (data.features ?? []).flatMap((f, i) => {
-    const coords = f.geometry?.coordinates;
-    const name = f.properties?.name_preferred || f.properties?.name;
-    if (!coords || !name) return [];
-    return [
-      {
-        id: f.properties?.mapbox_id ?? f.id ?? String(i),
-        name,
-        detail: f.properties?.place_formatted ?? "",
-        lng: coords[0],
-        lat: coords[1],
-      },
-    ];
-  });
 }
