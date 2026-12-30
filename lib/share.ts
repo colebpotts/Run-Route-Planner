@@ -19,8 +19,9 @@ export function parsePoints(value: string | null): LngLat[] | null {
 export const formatPoints = (points: LngLat[]) => points.map(formatPoint).join(";");
 
 /**
- * The route goes after the "#". Browsers never send that part to a server, so
- * a shared start point doesn't end up in request logs.
+ * The route goes after the "#", which browsers leave out when they load a page.
+ * That keeps it out of page-view analytics. The app still sends the start point
+ * to /api/route afterwards, because it needs it to rebuild the route.
  */
 export function buildShareUrl(origin: string, { start, waypoints, km }: SharedRoute) {
   return `${origin}/#start=${formatPoint(start)}&via=${formatPoints(waypoints)}&km=${km}`;

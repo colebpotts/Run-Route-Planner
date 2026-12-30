@@ -19,7 +19,7 @@ describe("share links", () => {
   it("survive a round trip", () => {
     const url = new URL(buildShareUrl("https://example.com", shared));
     expect(parseShareHash(url.hash)).toEqual(shared);
-    expect(url.search).toBe(""); // nothing about the route reaches the server
+    expect(url.search).toBe(""); // nothing about the route is in the page request
   });
   it.each(["", "#start=49,-123", "#start=a,b&via=1,2&km=5", "#start=49,-123&via=99,2&km=5", "#start=49,-123&via=49,-123&km=9999"])(
     "ignore a broken link: %s",

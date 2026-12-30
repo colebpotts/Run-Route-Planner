@@ -45,7 +45,8 @@ One search uses at most 28 route lookups, usually fewer.
 - Start points are rounded to about 1 km before they go to analytics.
 - Address search starts near the city your connection comes from. That isn't saved.
 - Typed addresses are hidden from analytics.
-- A shared link keeps the route after the `#`, which browsers don't send to servers. Anyone with the link can see where the run starts.
+- The server gets the exact start point, because it needs it to plan a route. The app doesn't store it, though Vercel's request logs can show it for a while.
+- A shared link keeps the route after the `#`, so it stays out of page-view analytics. Anyone with the link can see where the run starts.
 
 ## Known limits
 
