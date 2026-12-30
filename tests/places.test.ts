@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { areaFromHeaders, cleanQuery, mergePlaces, searchPlaces, type Place } from "@/lib/places";
+import {
+  areaFromHeaders,
+  cleanQuery,
+  rankByName,
+  searchPlaces,
+  withoutRepeats,
+  type Place,
+  type PlaceKind,
+} from "@/lib/places";
 
 const feature = (name: string, type: string, lng = -123.15, lat = 49.268, extra = {}) => ({
   geometry: { coordinates: [lng, lat] },
@@ -99,12 +107,51 @@ describe("searchPlaces", () => {
   });
 });
 
-describe("mergePlaces", () => {
+describe("rankByName", () => {
+  const madison = { lat: 43.07, lng: -89.38 };
+  const place = (name: string, kind: PlaceKind, lng = -89.39, lat = 43.07): Place => ({
+    id: `${name}${lng}${kind}`, name, detail: `${lng}`, city: null, kind, lng, lat,
+  });
+  const names = (query: string, places: Place[]) =>
+    rankByName(places, query, madison).map((p) => `${p.name} (${p.kind})`);
+
+  it("puts the street above the bar named after it", () => {
+    expect(
+      names("State Street", [
+        place("State Street Brats", "place"),
+        place("State Street", "place"),
+        place("State Street", "street", -87.6, 41.8), // Chicago
+        place("State Street", "street"),
+      ])
+    ).toEqual([
+      "State Street (street)",
+      "State Street (place)",
+      "State Street Brats (place)",
+      "State Street (street)",
+    ]);
+  });
+
+  it("understands short forms and ignores the city", () => {
+    expect(names("w washington ave, madison", [
+      place("Washington Cafe", "place"),
+      place("West Washington Avenue", "street"),
+    ])[0]).toBe("West Washington Avenue (street)");
+  });
+
+  it("puts a far-off exact name above nearby places that only look similar", () => {
+    expect(names("Stanley Park", [
+      place("Park Stanley Dental", "place"),
+      place("Stanley Park", "place", -123.14, 49.3),
+    ])[0]).toBe("Stanley Park (place)");
+  });
+});
+
+describe("withoutRepeats", () => {
   it("keeps two branches of the same cafe", () => {
     const cafe = (lng: number, detail: string): Place => ({
       id: detail, name: "Cafe", detail, city: null, kind: "place", lng, lat: 49.26,
     });
-    expect(mergePlaces([cafe(-123.1, "Main St"), cafe(-123.2, "Oak St")], [])).toHaveLength(2);
+    expect(withoutRepeats([cafe(-123.1, "Main St"), cafe(-123.2, "Oak St")])).toHaveLength(2);
   });
 });
 
