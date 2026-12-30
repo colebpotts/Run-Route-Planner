@@ -38,6 +38,25 @@ describe("generateRoutes", () => {
     expect(most).toBe(8);
   });
 
+  it("never calls a short route the best match when a better distance is on offer", async () => {
+    // Seen on the live site: a tidy 4.5 km loop beat a slightly twisty 4.94 km one.
+    let n = 0;
+    const city5 = async (points: Parameters<typeof gridDirections>[0]) => {
+      const r = gridDirections(points);
+      const isTidy = n++ % 2 === 0;
+      const twisty = Array.from({ length: 40 }, () => ({
+        name: "Alley",
+        distance: 20,
+        maneuver: { type: "turn", modifier: "left" },
+      }));
+      return isTidy
+        ? { ...r, distance: 4500 }
+        : { ...r, distance: 4940, legs: [{ steps: twisty }] };
+    };
+    const { options } = await generateRoutes({ start, targetKm: 5, getDirections: city5 });
+    expect(options[0].distance_m).toBe(4940);
+  });
+
   it("corrects a city where every route comes back far too long", async () => {
     const winding = async (points: Parameters<typeof gridDirections>[0]) => {
       const r = gridDirections(points);

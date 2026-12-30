@@ -1,16 +1,18 @@
-import { destinationPoint, mainDirection } from "./geo";
+import { destinationPoint, mainDirection, stretchFrom } from "./geo";
 import { rateRoute, routeNotes, scoreRoute, segmentKey, toleranceKm } from "./score";
+import { moveOffSpurs } from "./spurs";
 import { buildSteps } from "./steps";
 import type { LngLat, MapboxRoute, RouteMetrics, RouteOption } from "./types";
 
 const SHAPES = 8; // loop shapes tried per request
-const MAX_ROUNDS = 3; // first guess + two corrections
+const LOOKUPS_PER_ROUND = [SHAPES, SHAPES, SHAPES, 4]; // the last only polishes the best
 const OPTIONS = 3; // routes offered to the runner
 const DETOUR = 1.3; // streets are about 30% longer than a straight line
 const MAX_MISS = 0.1; // don't offer a route more than 10% off if a closer one exists
+const MAX_REPEATED = 0.15; // of a route run twice before it counts as doubling back
 const MAX_SHARED = 0.6; // two options may share at most this much road
 
-export const MAX_LOOKUPS = SHAPES * MAX_ROUNDS;
+export const MAX_LOOKUPS = LOOKUPS_PER_ROUND.reduce((sum, n) => sum + n, 0);
 
 /** Looks up one walking route through the given points. Null means no route. */
 export type GetDirections = (points: LngLat[]) => Promise<MapboxRoute | null>;
@@ -74,10 +76,21 @@ function segments(route: MapboxRoute) {
   return new Set(coords.slice(1).map((c, i) => segmentKey(coords[i], c)));
 }
 
+/**
+ * Routes at the right distance come first, unless they double back a lot.
+ * Scores only settle the order within each group.
+ */
+function byBest(targetKm: number) {
+  const group = ({ metrics: m }: Candidate) =>
+    m.distanceDiffKm <= toleranceKm(targetKm) && m.repeatedRatio <= MAX_REPEATED ? 0 : 1;
+  return (a: Candidate, b: Candidate) =>
+    group(a) - group(b) || a.metrics.score - b.metrics.score;
+}
+
 /** Best routes first, skipping any that is mostly a repeat of one already picked. */
-function pickDifferent(candidates: Candidate[], count: number) {
+function pickDifferent(candidates: Candidate[], targetKm: number, count: number) {
   const picked: { candidate: Candidate; segments: Set<string> }[] = [];
-  const ranked = [...candidates].sort((a, b) => a.metrics.score - b.metrics.score);
+  const ranked = [...candidates].sort(byBest(targetKm));
 
   for (const candidate of ranked) {
     const own = segments(candidate.route);
@@ -157,8 +170,10 @@ function toOption(
  * Finds up to three running loops of about `targetKm`.
  *
  * 1. Ask Mapbox for all eight shapes at the same time.
- * 2. If a route came back 20% too long, shrink its shape by 20% and ask again.
- * 3. Stop as soon as there are three good, different routes, or after round 3.
+ * 2. Improve each one and ask again: move any corner that caused a detour, and
+ *    if the route came back 20% too long, shrink it by about 20%.
+ * 3. Do that up to three times. Stop early once there are three great,
+ *    different routes.
  * 4. Measure the climb of the winners only.
  */
 export async function generateRoutes({
@@ -178,52 +193,56 @@ export async function generateRoutes({
   let lookups = 0;
   let wasBusy = false;
 
-  let pending = planShapes(variant).map((shape) => ({
-    shape,
-    reachKm: targetKm / (perimeter(shape) * DETOUR),
-  }));
+  let pending = planShapes(variant).map((shape) => {
+    const reachKm = targetKm / (perimeter(shape) * DETOUR);
+    return shape.corners.map(({ bearing, reach }) =>
+      destinationPoint(start, bearing, reach * reachKm)
+    );
+  });
 
-  for (let round = 0; round < MAX_ROUNDS && pending.length > 0; round++) {
-    lookups += pending.length;
-    const results = await Promise.all(
-      pending.map(async ({ shape, reachKm }) => {
-        const waypoints = shape.corners.map(({ bearing, reach }) =>
-          destinationPoint(start, bearing, reach * reachKm)
-        );
+  for (const limit of LOOKUPS_PER_ROUND) {
+    if (pending.length === 0) break;
+    const batch = pending.slice(0, limit);
+    lookups += batch.length;
+
+    const found = await Promise.all(
+      batch.map(async (waypoints): Promise<Candidate | null> => {
         try {
           const route = await getDirections([start, ...waypoints, start]);
-          return { shape, reachKm, waypoints, route };
+          if (!route || !(route.distance > 0)) return null;
+          if (route.geometry.coordinates.length < 2) return null;
+          return { route, waypoints, metrics: scoreRoute(route, targetKm) };
         } catch (err) {
           if (err instanceof BusyError) wasBusy = true;
-          return { shape, reachKm, waypoints, route: null };
+          return null;
         }
       })
     );
+    const round = found.filter((c) => c !== null);
+    candidates.push(...round);
 
-    const next: typeof pending = [];
-    for (const { shape, reachKm, waypoints, route } of results) {
-      if (!route || !(route.distance > 0) || route.geometry.coordinates.length < 2) {
-        continue;
+    const great = candidates.filter((c) => rateRoute(c.metrics, targetKm) === "great");
+    if (wasBusy || pickDifferent(great, targetKm, OPTIONS).length === OPTIONS) break;
+
+    pending = round.sort(byBest(targetKm)).flatMap((c) => {
+      const { waypoints, savedMeters } = moveOffSpurs(
+        c.waypoints,
+        c.route.geometry.coordinates
+      );
+      const newKm = c.metrics.routeKm - savedMeters / 1000;
+      if (Math.abs(newKm - targetKm) <= toleranceKm(targetKm)) {
+        return savedMeters > 0 ? [waypoints] : []; // already as good as it gets
       }
-      const metrics = scoreRoute(route, targetKm);
-      candidates.push({ route, waypoints, metrics });
-
-      if (metrics.distanceDiffKm > toleranceKm(targetKm)) {
-        const correction = Math.min(2, Math.max(0.5, targetKm / metrics.routeKm));
-        next.push({ shape, reachKm: reachKm * correction });
-      }
-    }
-
-    const good = candidates.filter((c) => rateRoute(c.metrics, targetKm) === "great");
-    if (wasBusy || pickDifferent(good, OPTIONS).length === OPTIONS) break;
-    pending = next;
+      const factor = Math.min(2, Math.max(0.5, targetKm / newKm));
+      return [waypoints.map((w) => stretchFrom(start, w, factor))];
+    });
   }
 
   if (candidates.length === 0 && wasBusy) throw new BusyError();
 
   // Two routes at the right distance beat three where one is way off.
   const close = candidates.filter((c) => c.metrics.distanceDiffKm / targetKm <= MAX_MISS);
-  const picked = pickDifferent(close.length > 0 ? close : candidates, OPTIONS);
+  const picked = pickDifferent(close.length > 0 ? close : candidates, targetKm, OPTIONS);
   const best = await Promise.all(
     picked.map(async (c) => ({ ...c, climb: await getClimb(c.route) }))
   );

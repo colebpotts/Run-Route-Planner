@@ -3,6 +3,7 @@ import type { LngLat } from "./routing/types";
 
 const MAX_RESULTS = 6;
 const SAME_PLACE_M = 60;
+const NEARBY_M = 50_000;
 const TIMEOUT_MS = 4000;
 
 export type PlaceKind = "address" | "street" | "area" | "place";
@@ -77,20 +78,61 @@ export function toPlaces(features: Feature[] | undefined): Place[] {
   });
 }
 
-/** Joins two result lists, keeping the order and dropping the same place twice. */
-export function mergePlaces(first: Place[], second: Place[]) {
-  const merged: Place[] = [];
-  for (const place of [...first, ...second]) {
-    const isRepeat = merged.some(
+const SHORT_FORMS: Record<string, string> = {
+  st: "street", ave: "avenue", av: "avenue", rd: "road", dr: "drive", blvd: "boulevard",
+  pl: "place", ct: "court", ln: "lane", cres: "crescent", hwy: "highway", pkwy: "parkway",
+  n: "north", s: "south", e: "east", w: "west",
+};
+
+/** "W 4th Ave." and "West 4th Avenue" become the same text. */
+function plainName(name: string) {
+  return name
+    .toLowerCase()
+    .replace(/[.']/g, "")
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+    .map((word) => SHORT_FORMS[word] ?? word)
+    .join(" ");
+}
+
+/**
+ * Mapbox tends to put a bar called "State Street Brats" above State Street.
+ * When someone types a name, show the thing with that name first, starting
+ * with the one nearby, and streets and neighbourhoods before businesses.
+ */
+export function rankByName(places: Place[], query: string, near: LngLat | null) {
+  const wanted = plainName(query.split(",")[0]);
+  const rank = (place: Place) => {
+    const name = plainName(place.name);
+    const isExact = name === wanted;
+    const isNearby =
+      !near ||
+      distanceMeters([near.lng, near.lat], [place.lng, place.lat]) < NEARBY_M;
+    if (isExact && isNearby) return place.kind === "place" ? 1 : 0;
+    if (isNearby && name.startsWith(wanted)) return 2;
+    if (isExact) return 3;
+    return isNearby ? 4 : 5;
+  };
+  return places
+    .map((place, order) => ({ place, order, rank: rank(place) }))
+    .sort((a, b) => a.rank - b.rank || a.order - b.order)
+    .map(({ place }) => place);
+}
+
+/** Drops the same place found twice, and keeps the list short. */
+export function withoutRepeats(places: Place[]) {
+  const kept: Place[] = [];
+  for (const place of places) {
+    const isRepeat = kept.some(
       (other) =>
         other.name.toLowerCase() === place.name.toLowerCase() &&
         (other.detail === place.detail ||
           distanceMeters([other.lng, other.lat], [place.lng, place.lat]) < SAME_PLACE_M)
     );
-    if (!isRepeat) merged.push(place);
-    if (merged.length === MAX_RESULTS) break;
+    if (!isRepeat) kept.push(place);
+    if (kept.length === MAX_RESULTS) break;
   }
-  return merged;
+  return kept;
 }
 
 /**
@@ -100,7 +142,8 @@ export function mergePlaces(first: Place[], second: Place[]) {
  * - Search Box knows those too, but only in the US, Canada and Europe.
  *
  * So ask both at once. If the text starts with a number it is probably an
- * address, and Geocoding's answers go first. If one search fails, use the other.
+ * address, and Geocoding's answers go first. Otherwise the closest name wins.
+ * If one search fails, use the other.
  */
 export async function searchPlaces(
   raw: string,
@@ -147,7 +190,11 @@ export async function searchPlaces(
 
   const byAddress = addresses.status === "fulfilled" ? addresses.value : [];
   const byPlace = places.status === "fulfilled" ? places.value : [];
-  return /^\d/.test(query) ? mergePlaces(byAddress, byPlace) : mergePlaces(byPlace, byAddress);
+  return withoutRepeats(
+    /^\d/.test(query)
+      ? [...byAddress, ...byPlace]
+      : rankByName([...byPlace, ...byAddress], query, near)
+  );
 }
 
 /** The visitor's rough area, which Vercel works out from their connection. */

@@ -113,6 +113,8 @@ export default function RouteMap({
         style: "mapbox://styles/mapbox/outdoors-v12",
         center: [openingView.current.lng, openingView.current.lat],
         zoom: 13,
+        customAttribution:
+          '<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Terrain data</a>',
       });
     } catch {
       callbacks.current.onUnavailable();
