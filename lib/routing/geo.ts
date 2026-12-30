@@ -68,3 +68,11 @@ export function mainDirection(start: LngLat, coordinates: Position[]) {
   const bearing = (toDeg(Math.atan2(dx, dy)) + 360) % 360;
   return COMPASS[Math.round(bearing / 45) % 8];
 }
+
+/** Moves a point toward or away from `start`. 1.2 puts it 20% further out. */
+export function stretchFrom(start: LngLat, point: LngLat, factor: number): LngLat {
+  return {
+    lat: start.lat + (point.lat - start.lat) * factor,
+    lng: start.lng + (point.lng - start.lng) * factor,
+  };
+}
