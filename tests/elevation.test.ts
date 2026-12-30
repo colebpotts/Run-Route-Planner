@@ -1,9 +1,9 @@
 import { PNG } from "pngjs";
 import { describe, expect, it, vi } from "vitest";
-import { decodeHeightTile } from "@/lib/mapbox";
 import { measureClimb, totalClimb, type GetHeightTile } from "@/lib/routing/elevation";
 import { generateRoutes } from "@/lib/routing/generate";
 import type { MapboxRoute, Position } from "@/lib/routing/types";
+import { decodeHeightTile } from "@/lib/terrain";
 import { gridDirections } from "./fakeCity";
 
 /** A straight 3 km run east along the equator, on named streets. */
@@ -58,10 +58,10 @@ describe("measureClimb", () => {
 describe("decodeHeightTile", () => {
   it("reads a height from a pixel's colour", () => {
     const png = new PNG({ width: 2, height: 1 });
-    png.data.set([1, 134, 160, 255, 1, 138, 136, 255]); // 0 m, then 100 m
+    png.data.set([128, 0, 0, 255, 128, 100, 128, 255]); // 0 m, then 100.5 m
     const tile = decodeHeightTile(PNG.sync.write(png));
     expect(tile(0, 0)).toBeCloseTo(0);
-    expect(tile(1, 0)).toBeCloseTo(100);
+    expect(tile(1, 0)).toBeCloseTo(100.5);
   });
 });
 

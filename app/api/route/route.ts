@@ -7,10 +7,11 @@ import {
   MIN_KM,
   numberParam,
 } from "@/lib/limits";
-import { mapboxClimb, mapboxDirections } from "@/lib/mapbox";
+import { mapboxDirections } from "@/lib/mapbox";
 import { BusyError, generateRoutes, rebuildRoute } from "@/lib/routing/generate";
 import type { RouteApiResponse } from "@/lib/routing/types";
 import { parsePoints } from "@/lib/share";
+import { getClimb } from "@/lib/terrain";
 
 const allow = createRateLimiter(10, 60_000);
 
@@ -50,7 +51,6 @@ export async function GET(req: Request) {
 
   const start = { lat, lng };
   const getDirections = mapboxDirections(token);
-  const getClimb = mapboxClimb(token);
 
   try {
     let result: { options: RouteApiResponse["routes"]; lookups: number };
